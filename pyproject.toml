@@ -32,6 +32,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.coverage.report]
+skip_covered = true
+
 [tool.pixi.workspace]
 channels = ['conda-forge']
 platforms = ['linux-64']
@@ -43,8 +46,24 @@ crps-random-forest = { path = ".", editable = true }
 default = { solve-group = "default" }
 dev = { features = ['dev'], solve-group = "default" }
 
+[tool.pixi.activation.env]
+CODE_DIRS = "src/crps_forests tests"
+
 [tool.pixi.tasks]
-test = { cmd = "pytest", default-environment = "dev" }
+format    = "ruff format --check $CODE_DIRS ; ruff format $CODE_DIRS"
+lint      = "ruff check --fix --show-fixes $CODE_DIRS"
+test      = """
+            pytest --quiet --no-header --cov=crps_forests tests
+            rm -f .coverage
+            """
+typecheck = "mypy $CODE_DIRS"
+
+check = { depends-on = [
+    "lint",
+    "format",
+    "typecheck",
+    "test"
+] }
 
 [tool.pixi.dependencies]
 python = "3.13.*"
@@ -53,3 +72,4 @@ xgboost = ">=3.4.2,<4"
 [tool.pixi.feature.dev.dependencies]
 mypy = ">=2.4.1,<3"
 ruff = ">=0.17.7,<0.18"
+pytest-cov = ">=7.1.0,<8"
