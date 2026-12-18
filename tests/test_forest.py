@@ -1,9 +1,15 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import xgboost as xgb
 
 from crps_forests import CRPSRandomForest
 from crps_forests.cdf import cdf_to_mean
+
+# Generated from the original implementation by make_reference_data.py.
+REFERENCE = np.load(Path(__file__).parent / "reference_data.npz")
+REFERENCE_NAMES = sorted({key.split("__")[0] for key in REFERENCE.files})
 
 
 @pytest.fixture
@@ -18,6 +24,57 @@ def data():
 def _leaves(model, X):
     leaves = model.booster_.predict(xgb.DMatrix(X), pred_leaf=True)
     return leaves.astype(int).reshape(X.shape[0], -1)
+
+
+def _crps_score(y, labels):
+    """Return the sum over leaves of ``sum_{i<j} |y_i - y_j| / n``."""
+
+    score = 0.0
+    for label in np.unique(labels):
+        members = y[labels == label]
+        score += np.abs(members[:, None] - members).sum() / (2 * len(members))
+
+    return score
+
+
+def _relabel(labels):
+    """Number leaf labels by order of first appearance."""
+
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    return np.argsort(np.argsort(first))[inverse]
+
+
+def _reference_model(name, **kwargs):
+    X = REFERENCE[f"{name}__X"]
+    y = REFERENCE[f"{name}__y"]
+    model = CRPSRandomForest(
+        n_estimators=1,
+        max_features=None,
+        min_samples_leaf=int(REFERENCE[f"{name}__min_samples_leaf"]),
+        **kwargs,
+    ).fit(X, y)
+
+    return model, X, y
+
+
+@pytest.mark.parametrize("name", REFERENCE_NAMES)
+def test_reference_stump(name):
+    model, X, y = _reference_model(name, max_depth=1)
+    score = _crps_score(y, _leaves(model, X)[:, 0])
+
+    assert np.isclose(score, REFERENCE[f"{name}__stump_score"])
+
+
+@pytest.mark.parametrize("equal_tree_weight", [True, False])
+@pytest.mark.parametrize("name", REFERENCE_NAMES)
+def test_reference_tree(name, equal_tree_weight):
+    model, X, _ = _reference_model(name, equal_tree_weight=equal_tree_weight)
+
+    labels = _relabel(_leaves(model, X)[:, 0])
+    assert np.array_equal(labels, REFERENCE[f"{name}__tree_leaves"])
+
+    cdf = model.predict_cdf(X)
+    assert np.allclose(cdf, REFERENCE[f"{name}__tree_cdf"], atol=1e-6)
 
 
 @pytest.mark.parametrize("equal_tree_weight", [True, False])
