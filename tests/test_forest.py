@@ -1,169 +1,224 @@
-"""Behavioral and API tests for the CRPS random forest."""
+from pathlib import Path
 
 import numpy as np
 import pytest
-from sklearn.base import clone, is_regressor
 
-from crps_random_forest import CRPSRandomForestRegressor
+from crps_forests import CRPSRandomForest
+from crps_forests.cdf import cdf_to_mean
+
+# Generated from the original implementation by scripts/make_reference_data.py.
+REFERENCE = np.load(Path(__file__).parent / "reference_data.npz")
+REFERENCE_NAMES = sorted({key.split("__")[0] for key in REFERENCE.files})
 
 
 @pytest.fixture
-def example_data():
-    rng = np.random.default_rng(42)
-    X = rng.normal(size=(40, 3))
-    y = 2.0 * X[:, 0] - 0.4 * X[:, 1] + rng.normal(size=40)
+def data():
+    rng = np.random.default_rng(0)
+    X = rng.integers(0, 5, size=(300, 4)).astype(float)
+    y = X[:, 0] + rng.integers(0, 4, size=300) * X[:, 1]
+
     return X, y
 
 
-def test_fit_predict_and_distribution_shapes(example_data):
-    X, y = example_data
-    model = CRPSRandomForestRegressor(
-        n_estimators=5, min_samples_leaf=2, random_state=42, n_jobs=1
-    ).fit(X, y)
+def _crps_score(y, labels):
+    """Return the sum over leaves of ``sum_{i<j} |y_i - y_j| / n``."""
 
-    assert model.n_features_in_ == X.shape[1]
-    assert len(model.trees_) == 5
-    assert model.n_samples_bootstrap_ == len(X)
-    assert model.predict(X[:5]).shape == (5,)
-    assert model.predict_quantiles(X[:5]).shape == (5, 3)
-    assert model.sample(X[:5], n_samples=10).shape == (5, 10)
-    members = model.predict_members(X[:5])
-    assert len(members) == 5
-    assert all(len(v) >= 5 for v in members)
-    np.testing.assert_allclose(model.predict(X[:5]), [v.mean() for v in members])
-    assert np.isfinite(model.predict(X[:5])).all()
-    assert model.feature_importances_.shape == (X.shape[1],)
-    assert np.all(model.feature_importances_ >= 0)
-    assert np.isclose(model.feature_importances_.sum(), 1.0) or np.all(
-        model.feature_importances_ == 0
-    )
+    score = 0.0
+    for label in np.unique(labels):
+        members = y[labels == label]
+        score += np.abs(members[:, None] - members).sum() / (2 * len(members))
+
+    return score
 
 
-def test_separates_simple_step_function():
-    X = np.arange(6, dtype=float).reshape(-1, 1)
-    y = np.array([0, 0, 0, 10, 10, 10], dtype=float)
-    model = CRPSRandomForestRegressor(
+def _relabel(labels):
+    """Number leaf labels by order of first appearance."""
+
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    return np.argsort(np.argsort(first))[inverse]
+
+
+def _reference_model(name, **kwargs):
+    X = REFERENCE[f"{name}__X"]
+    y = REFERENCE[f"{name}__y"]
+    model = CRPSRandomForest(
         n_estimators=1,
-        min_samples_leaf=1,
         bootstrap=False,
         max_features=None,
-        random_state=17,
-        n_jobs=1,
+        min_samples_leaf=int(REFERENCE[f"{name}__min_samples_leaf"]),
+        **kwargs,
     ).fit(X, y)
-    np.testing.assert_allclose(model.predict(X), y)
-    np.testing.assert_allclose(model.predict_quantiles([[0], [5]], [0.1, 0.9]), [[0, 0], [10, 10]])
-    np.testing.assert_array_equal(model.feature_importances_, [1.0])
+
+    return model, X, y
 
 
-def test_constant_targets_have_no_splits(example_data):
-    X, _ = example_data
-    y = np.full(len(X), 7.0)
-    model = CRPSRandomForestRegressor(n_estimators=3, random_state=1, n_jobs=1).fit(X, y)
-    np.testing.assert_array_equal(model.predict(X[:2]), [7.0, 7.0])
-    np.testing.assert_array_equal(model.feature_importances_, np.zeros(X.shape[1]))
+@pytest.mark.parametrize("name", REFERENCE_NAMES)
+def test_reference_stump(name):
+    model, X, y = _reference_model(name, max_depth=1)
+    score = _crps_score(y, model.forest_.apply(X)[:, 0])
+
+    assert np.isclose(score, REFERENCE[f"{name}__stump_score"])
 
 
-def test_reproducible_across_parallel_jobs(example_data):
-    X, y = example_data
-    opts = dict(n_estimators=6, min_samples_leaf=2, random_state=123)
-    serial = CRPSRandomForestRegressor(**opts, n_jobs=1).fit(X, y)
-    parallel = CRPSRandomForestRegressor(**opts, n_jobs=2).fit(X, y)
-    np.testing.assert_array_equal(serial.predict(X), parallel.predict(X))
-    np.testing.assert_array_equal(serial.feature_importances_, parallel.feature_importances_)
-    for a, b in zip(serial.predict_members(X[:4]), parallel.predict_members(X[:4])):
-        np.testing.assert_array_equal(a, b)
-    np.testing.assert_array_equal(
-        serial.sample(X[:4], n_samples=7, random_state=5),
-        serial.sample(X[:4], n_samples=7, random_state=5),
+@pytest.mark.parametrize("equal_tree_weight", [True, False])
+@pytest.mark.parametrize("name", REFERENCE_NAMES)
+def test_reference_tree(name, equal_tree_weight):
+    model, X, _ = _reference_model(name, equal_tree_weight=equal_tree_weight)
+
+    labels = _relabel(model.forest_.apply(X)[:, 0])
+    assert np.array_equal(labels, REFERENCE[f"{name}__tree_leaves"])
+
+    cdf = model.predict_cdf(X)
+    assert np.allclose(cdf, REFERENCE[f"{name}__tree_cdf"], atol=1e-12)
+
+
+@pytest.mark.parametrize("equal_tree_weight", [True, False])
+def test_predict_cdf_is_valid(data, equal_tree_weight):
+    X, y = data
+    model = CRPSRandomForest(
+        n_estimators=20,
+        max_samples=0.5,
+        random_state=0,
+        equal_tree_weight=equal_tree_weight,
+    ).fit(X, y)
+
+    cdf = model.predict_cdf(X)
+
+    assert cdf.shape == (X.shape[0], len(model.bin_edges_))
+    assert np.all((cdf >= 0) & (cdf <= 1))
+    assert np.all(np.diff(cdf, axis=1) >= 0)
+    assert np.all(cdf[:, -1] == 1)
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_equal_tree_weight_true(data, binary):
+    X, y = data
+    if binary:
+        # Two bins, so there is only one output column.
+        y = (y > np.median(y)).astype(float)
+
+    model = CRPSRandomForest(
+        n_estimators=10,
+        random_state=0,
+        equal_tree_weight=True,
+    ).fit(X, y)
+
+    leaves = model.forest_.apply(X)
+    trees = [estimator.tree_ for estimator in model.forest_.estimators_]
+    expected = np.mean(
+        [tree.value[leaves[:, t], :, 0] for t, tree in enumerate(trees)],
+        axis=0,
     )
 
-
-def test_sklearn_compatible_constructor_and_clone(example_data):
-    X, y = example_data
-    model = CRPSRandomForestRegressor(
-        n_estimators=4, max_features=None, min_samples_leaf=2, n_jobs=1
-    )
-    assert is_regressor(model)
-    cloned = clone(model)
-    assert cloned.get_params() == model.get_params()
-    assert cloned.fit(X, y).score(X, y) <= 1.0 + 1e-12
+    assert np.allclose(model.predict_cdf(X)[:, :-1], expected, atol=1e-12)
 
 
-def test_max_samples_options(example_data):
-    X, y = example_data
-    for max_samples, expected in ((None, 40), (7, 7), (0.25, 10)):
-        model = CRPSRandomForestRegressor(
-            n_estimators=2, max_samples=max_samples, random_state=1, n_jobs=1
-        ).fit(X, y)
-        assert model.n_samples_bootstrap_ == expected
-    no_bootstrap = CRPSRandomForestRegressor(
-        n_estimators=2, bootstrap=False, random_state=1, n_jobs=1
+@pytest.mark.parametrize("binary", [False, True])
+@pytest.mark.parametrize("bootstrap", [False, True])
+def test_equal_tree_weight_false(data, bootstrap, binary):
+    X, y = data
+    if binary:
+        y = (y > np.median(y)).astype(float)
+
+    model = CRPSRandomForest(
+        n_estimators=10,
+        bootstrap=bootstrap,
+        random_state=0,
     ).fit(X, y)
-    assert no_bootstrap.n_samples_bootstrap_ == len(X)
+
+    rng = np.random.default_rng(1)
+    X_test = rng.integers(0, 5, size=(50, 4)).astype(float)
+    test_leaves = model.forest_.apply(X_test)
+
+    # Collect the training targets in each test row's leaves, including
+    # repeated bootstrap draws.
+    members = [[] for _ in X_test]
+    for t, rows in enumerate(model.forest_.estimators_samples_):
+        tree = model.forest_.estimators_[t].tree_
+        train_leaves = model.forest_.apply(X[rows])[:, t]
+
+        for leaf in np.unique(train_leaves):
+            count = np.sum(train_leaves == leaf)
+            assert tree.weighted_n_node_samples[leaf] == count
+
+        for i, leaf in enumerate(test_leaves[:, t]):
+            members[i].append(y[rows][train_leaves == leaf])
+
+    pooled = [np.concatenate(m) for m in members]
+    expected = [(m[:, None] <= model.bin_edges_).mean(axis=0) for m in pooled]
+
+    assert np.allclose(model.predict_cdf(X_test), expected, atol=1e-12)
+    assert np.allclose(model.predict_mean(X_test), [m.mean() for m in pooled])
+
+
+def test_predict_mean(data):
+    X, y = data
+    model = CRPSRandomForest(n_estimators=10, random_state=0).fit(X, y)
+
+    expected = cdf_to_mean(model.predict_cdf(X), model.bin_edges_)
+    assert np.allclose(model.predict_mean(X), expected)
+
+
+def test_parameters_are_passed_through(data):
+    kwargs = {
+        "n_estimators": 3,
+        "min_samples_leaf": 4,
+        "max_depth": 2,
+        "max_features": None,
+        "bootstrap": True,
+        "max_samples": 0.5,
+        "random_state": 7,
+        "n_jobs": 2,
+    }
+
+    params = CRPSRandomForest(**kwargs).fit(*data).forest_.get_params()
+    assert {key: params[key] for key in kwargs} == kwargs
+
+
+def test_constant_target(data):
+    X, _ = data
+    y = np.full(X.shape[0], 4.0)
+
+    model = CRPSRandomForest(n_estimators=3).fit(X, y)
+    assert np.allclose(model.predict_mean(X), 4.0)
+
+
+def test_random_state(data):
+    X, y = data
+    kwargs = {"n_estimators": 5, "random_state": 3}
+
+    a = CRPSRandomForest(**kwargs).fit(X, y).predict_cdf(X)
+    b = CRPSRandomForest(**kwargs).fit(X, y).predict_cdf(X)
+
+    assert np.array_equal(a, b)
 
 
 @pytest.mark.parametrize(
-    "params",
+    "kwargs",
     [
+        {"bin_width": 0},
         {"n_estimators": 0},
-        {"n_estimators": 2.5},
-        {"min_samples_leaf": 0},
-        {"min_samples_leaf": 2.5},
-        {"max_depth": 0},
-        {"max_features": "invalid"},
-        {"n_jobs": 0},
-        {"bootstrap": 1},
-        {"bootstrap": False, "max_samples": 2},
-        {"max_samples": 0.0},
-        {"max_samples": 41},
-        {"max_samples": True},
+        {"bootstrap": False, "max_samples": 0.5},
     ],
 )
-def test_invalid_hyperparameters(example_data, params):
-    X, y = example_data
+def test_invalid_params(data, kwargs):
+    X, y = data
     with pytest.raises(ValueError):
-        CRPSRandomForestRegressor(**params).fit(X, y)
+        CRPSRandomForest(**kwargs).fit(X, y)
 
 
-def test_invalid_training_and_prediction_inputs(example_data):
-    X, y = example_data
-    with pytest.raises(ValueError):
-        CRPSRandomForestRegressor().fit(X[0], y)
-    with pytest.raises(ValueError):
-        CRPSRandomForestRegressor().fit(X[:0], y[:0])
-    with pytest.raises(ValueError):
-        CRPSRandomForestRegressor().fit(np.empty((40, 0)), y)
-    with pytest.raises(ValueError):
-        CRPSRandomForestRegressor().fit(X, y[:2])
-    X_bad = X.copy()
-    X_bad[0, 0] = np.nan
-    with pytest.raises(ValueError):
-        CRPSRandomForestRegressor().fit(X_bad, y)
-    model = CRPSRandomForestRegressor(n_estimators=2, random_state=5, n_jobs=1).fit(X, y)
-    with pytest.raises(ValueError):
-        model.predict(X[:, :2])
-    with pytest.raises(ValueError):
-        model.predict(np.empty((0, 3)))
-    with pytest.raises(ValueError):
-        model.predict(np.full((1, 3), np.inf))
-    with pytest.raises(ValueError):
-        model.predict(np.ones((2, 2, 3)))
-    assert model.predict(X[0]).shape == (1,)
+def test_invalid_data(data):
+    X, y = data
+    X_nan = np.where(X == 0, np.nan, X)
+    model = CRPSRandomForest(n_estimators=1)
 
+    with pytest.raises(ValueError, match="equal lengths"):
+        model.fit(X, y[:-1])
+    with pytest.raises(ValueError, match="finite"):
+        model.fit(X_nan, y)
 
-def test_invalid_quantiles_and_sampling(example_data):
-    X, y = example_data
-    model = CRPSRandomForestRegressor(n_estimators=2, random_state=5, n_jobs=1).fit(X, y)
-    for quantiles in ([], [1.1], [-0.2], [np.nan], [[0.5]]):
-        with pytest.raises(ValueError):
-            model.predict_quantiles(X[:2], quantiles)
-    for size in (0, -1, 1.5, True):
-        with pytest.raises(ValueError):
-            model.sample(X[:2], n_samples=size)
-
-
-def test_predict_before_fit(example_data):
-    X, _ = example_data
-    model = CRPSRandomForestRegressor()
-    with pytest.raises(RuntimeError, match="not fitted"):
-        model.predict(X[:1])
+    model.fit(X, y)
+    with pytest.raises(ValueError, match="columns"):
+        model.predict_cdf(X[:, :-1])
+    with pytest.raises(ValueError, match="finite"):
+        model.predict_cdf(X_nan)
