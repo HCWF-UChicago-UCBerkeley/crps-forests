@@ -5,7 +5,7 @@ implementation in ``src/crps_random_forest``. It extracts that package from the
 tag into a temporary directory, so the working tree is not touched. Run it from
 the repository root with
 
-    pixi run -e dev python tests/make_reference_data.py
+    pixi run -e dev python scripts/make_reference_data.py
 
 For each dataset, the old forest (one tree, no bootstrap, all features) is fit
 as a stump and as a full tree. Its splits are checked against a brute-force
@@ -14,18 +14,13 @@ node of the full tree must have a unique best split, so that tie-breaking
 cannot make another implementation choose a different partition.
 """
 
-import io
-import subprocess
-import sys
-import tarfile
 import tempfile
-from pathlib import Path
 
 import numpy as np
 
-TAG = "pre-xgboost"
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = Path(__file__).resolve().parent / "reference_data.npz"
+from shared import ROOT, load_old_forest
+
+OUTPUT = ROOT / "tests" / "reference_data.npz"
 MARGIN = 1e-6
 
 # The seeds were chosen as the first ones whose datasets pass the checks below.
@@ -170,30 +165,6 @@ def make_reference(old_forest, name, n, p, min_samples_leaf, seed):
         "tree_leaves": leaf_labels(model.trees_[0], X),
         "tree_cdf": tree_cdf,
     }
-
-
-def load_old_forest(directory):
-    """Extract the old package from ``TAG`` and return its forest class."""
-
-    archive = subprocess.run(
-        ["git", "archive", TAG, "src/crps_random_forest"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout
-
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(directory, filter="data")
-
-    sys.path.insert(0, str(Path(directory) / "src"))
-    import crps_random_forest
-
-    package = Path(crps_random_forest.__file__).resolve()
-    assert package.is_relative_to(Path(directory).resolve()), (
-        f"imported the old package from {package}"
-    )
-
-    return crps_random_forest.CRPSRandomForestRegressor
 
 
 def main():

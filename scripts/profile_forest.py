@@ -1,0 +1,140 @@
+"""Compare fit and prediction times of the old and new CRPS forests.
+
+The old Numba forest is extracted from the git tag ``pre-xgboost`` (see
+``shared.py``), so this script can be run at any stage of development. The
+data imitate the target application: integer labels 1 to 28 and many
+continuous features. Run it from the repository root on a compute node, e.g.
+with ``sbatch scripts/profile_forest.sbatch``, or directly with
+
+    pixi run -e dev python scripts/profile_forest.py --n-jobs 8
+
+The results are printed as a markdown table, one row per training size.
+"""
+
+import argparse
+import os
+import subprocess
+import tempfile
+import time
+
+import numpy as np
+import xgboost as xgb
+
+from crps_forests import CRPSRandomForest
+from shared import ROOT, load_old_forest
+
+N_INFORMATIVE = 10
+
+
+def make_data(n, p, rng):
+    """Return standard normal features and integer labels in 1..28."""
+
+    X = rng.standard_normal((n, p))
+    signal = 14.5 + 3 * X[:, :N_INFORMATIVE].sum(axis=1) / np.sqrt(N_INFORMATIVE)
+    y = np.clip(np.round(signal + 2 * rng.standard_normal(n)), 1, 28)
+
+    return X, y
+
+
+def make_models(old_forest, args):
+    """Return the old and new forests with matching settings."""
+
+    shared = {
+        "n_estimators": args.n_estimators,
+        "min_samples_leaf": args.min_samples_leaf,
+        "max_depth": None,
+        "max_features": "sqrt",
+        "random_state": args.seed,
+        "n_jobs": args.n_jobs,
+    }
+
+    old = old_forest(bootstrap=False, **shared)
+    new = CRPSRandomForest(max_samples=None, equal_tree_weight=False, **shared)
+
+    return old, new
+
+
+def timed(function, *args):
+    """Return the wall time of ``function(*args)`` in seconds."""
+
+    start = time.perf_counter()
+    function(*args)
+    return time.perf_counter() - start
+
+
+def header(args):
+    """Return a line describing the code version and settings."""
+
+    def git(*command):
+        return subprocess.run(
+            ["git", *command], cwd=ROOT, capture_output=True, text=True
+        ).stdout.strip()
+
+    commit = git("rev-parse", "--short", "HEAD")
+    dirty = " (uncommitted changes)" if git("status", "--porcelain") else ""
+
+    return (
+        f"Commit {commit}{dirty}, xgboost {xgb.__version__}, "
+        f"{args.n_jobs} threads, {args.n_features} features, "
+        f"{args.n_estimators} trees, min_samples_leaf={args.min_samples_leaf}, "
+        f"{args.n_test} test rows."
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--n-train", type=int, nargs="+", default=[10000, 30000, 100000]
+    )
+    parser.add_argument("--n-test", type=int, default=10000)
+    parser.add_argument("--n-features", type=int, default=150)
+    parser.add_argument("--n-estimators", type=int, default=100)
+    parser.add_argument("--min-samples-leaf", type=int, default=5)
+    parser.add_argument(
+        "--n-jobs", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 1))
+    )
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+
+    rng = np.random.default_rng(args.seed)
+    X_test, _ = make_data(args.n_test, args.n_features, rng)
+
+    with tempfile.TemporaryDirectory() as directory:
+        old_forest = load_old_forest(directory)
+
+        # Compile the Numba kernels and initialize XGBoost before timing.
+        X_warm, y_warm = make_data(200, args.n_features, rng)
+        old, new = make_models(old_forest, args)
+        old.fit(X_warm, y_warm).predict(X_warm)
+        new.fit(X_warm, y_warm).predict_mean(X_warm)
+
+        print(header(args))
+        print()
+        print(
+            "| N | fit old (s) | fit new (s) | Δ fit (s) | fit speedup "
+            "| predict old (s) | predict new (s) | Δ predict (s) "
+            "| predict speedup |"
+        )
+        print("|---" * 9 + "|", flush=True)
+
+        for n in args.n_train:
+            X, y = make_data(n, args.n_features, rng)
+            old, new = make_models(old_forest, args)
+
+            fit_old = timed(old.fit, X, y)
+            fit_new = timed(new.fit, X, y)
+            predict_old = timed(old.predict, X_test)
+            predict_new = timed(new.predict_mean, X_test)
+
+            print(
+                f"| {n} | {fit_old:.2f} | {fit_new:.2f} "
+                f"| {fit_new - fit_old:+.2f} | {fit_old / fit_new:.1f}x "
+                f"| {predict_old:.2f} | {predict_new:.2f} "
+                f"| {predict_new - predict_old:+.2f} "
+                f"| {predict_old / predict_new:.1f}x |",
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    main()

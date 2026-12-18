@@ -7,7 +7,7 @@ import xgboost as xgb
 from crps_forests import CRPSRandomForest
 from crps_forests.cdf import cdf_to_mean
 
-# Generated from the original implementation by make_reference_data.py.
+# Generated from the original implementation by scripts/make_reference_data.py.
 REFERENCE = np.load(Path(__file__).parent / "reference_data.npz")
 REFERENCE_NAMES = sorted({key.split("__")[0] for key in REFERENCE.files})
 
