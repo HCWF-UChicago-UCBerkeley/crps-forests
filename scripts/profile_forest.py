@@ -74,7 +74,7 @@ def header(args):
         ).stdout.strip()
 
     commit = git("rev-parse", "--short", "HEAD")
-    dirty = " (uncommitted changes)" if git("status", "--porcelain") else ""
+    dirty = " (uncommitted changes)" if git("status", "--porcelain", "--untracked-files=no") else ""
 
     return (
         f"Commit {commit}{dirty}, scikit-learn {sklearn.__version__}, "
