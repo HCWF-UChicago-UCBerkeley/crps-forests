@@ -1,3 +1,5 @@
-from .forest import CRPSForest, CRPSRandomForest
+from .base import CRPSForest
+from .boosted import CRPSBoostedForest
+from .random import CRPSRandomForest
 
-__all__ = ["CRPSForest", "CRPSRandomForest"]
+__all__ = ["CRPSBoostedForest", "CRPSForest", "CRPSRandomForest"]

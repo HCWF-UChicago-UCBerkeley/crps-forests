@@ -1,24 +1,25 @@
-# CRPS Random Forest
+# CRPS Forests
 
-A Python package providing `CRPSRandomForest`, a random forest that selects
-tree splits using a **CRPS-based criterion** and predicts a full distribution
-for each input.
+A Python package providing tree ensembles that select splits using a
+**CRPS-based criterion** and predict a full distribution for each input:
 
-The forest is built on scikit-learn. Each target `y` is represented by the
-vector of indicators `1[y <= b_k]` over a grid of bin edges `b_k`, and
-scikit-learn's mean squared error splitting on these vectors is equivalent to
-CRPS splitting on `y`. Each leaf then stores the empirical CDF of its training
-targets.
+- `CRPSRandomForest`, a random forest built on scikit-learn.
+- `CRPSBoostedForest`, a gradient-boosted forest built on XGBoost.
+
+Each target `y` is represented by the vector of indicators `1[y <= b_k]` over a
+grid of bin edges `b_k`, and mean squared error splitting on these vectors is
+equivalent to CRPS splitting on `y`. In the random forest, each leaf then
+stores the empirical CDF of its training targets.
 
 ## Requirements
 
 - Python 3.10 or newer
-- NumPy and scikit-learn (installed automatically by pip)
+- NumPy, scikit-learn and XGBoost (installed automatically by pip)
 
 ## Install from GitHub
 
 ```bash
-python -m pip install "crps-random-forest @ git+https://github.com/rrross/crps-random-forest.git"
+python -m pip install "crps-forests @ git+https://github.com/rrross/crps-random-forest.git"
 ```
 
 ## Local development
@@ -79,9 +80,10 @@ accurate but slower.
 | `predict_cdf(X)` | Predicted CDF at each bin edge, `(n_samples, n_bins)`. The last column is 1. |
 | `predict_mean(X)` | Mean of the predicted distribution, `(n_samples,)`. |
 | `bin_edges_` | Bin edges at which the CDF is predicted, `(n_bins,)`. |
-| `forest_` | The fitted `sklearn.ensemble.RandomForestRegressor`. |
+| `forest_` | `CRPSRandomForest` only: the fitted `sklearn.ensemble.RandomForestRegressor`. |
+| `booster_` | `CRPSBoostedForest` only: the fitted `xgboost.Booster`. |
 
-### Parameters
+### `CRPSRandomForest` parameters
 
 These are passed to scikit-learn's `RandomForestRegressor`:
 
@@ -109,5 +111,29 @@ in that leaf, counting repeated bootstrap draws. This is the same as pooling
 the training targets from every tree's leaf, so larger leaves contribute more.
 With `equal_tree_weight=True`, the leaf CDFs are averaged with equal weights
 instead.
+
+### `CRPSBoostedForest` parameters
+
+Boosting starts from the marginal CDF of the training targets, and each round
+fits a multi-output tree to the residual CDFs. Parameter names follow the
+random forest where they mean the same thing:
+
+- `n_estimators=100`: number of boosting rounds.
+- `learning_rate=0.1`: factor applied to each tree's output.
+- `max_depth=4`: tree depth. `None` means unlimited.
+- `min_samples_leaf=5`: smallest allowed leaf size (XGBoost's
+  `min_child_weight`).
+- `max_features=None`: `"sqrt"` to sample candidate features at each split.
+- `max_samples=None`: fraction of rows given to each tree, drawn without
+  replacement.
+- `reg_lambda=0.0`: L2 penalty on leaf values. Zero keeps the splits
+  equivalent to CRPS splitting; XGBoost's own default is 1.
+- `max_bin=256`: histogram bins per feature used to find splits.
+- `random_state=None`, `bin_width=1.0`: as for the random forest.
+- `n_jobs=None`: number of threads. `None` means 1 and `-1` uses all cores.
+
+The summed tree outputs are not guaranteed to be a valid CDF, so predictions
+are clipped to `[0, 1]` and then made non-decreasing by a running maximum
+over the bins.
 
 `X` and `y` must be finite (no NaN or infinity).

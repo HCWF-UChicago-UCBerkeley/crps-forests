@@ -1078,10 +1078,11 @@ packages:
   size: 15708
   timestamp: 1796532721103
 - pypi: ./
-  name: crps-random-forest
+  name: crps-forests
   requires_dist:
   - numpy>=1.24
   - scikit-learn>=1.3
+  - xgboost>=3.1
   - pytest>=7 ; extra == 'dev'
   - build>=1 ; extra == 'dev'
   requires_python: '>=3.10'
