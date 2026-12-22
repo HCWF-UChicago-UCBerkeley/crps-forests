@@ -1,4 +1,4 @@
-# CRPS Random Forest
+# CRPS Forests
 
 A Python package providing tree ensembles that select splits using a
 **CRPS-based criterion** and predict a full distribution for each input:
@@ -19,7 +19,7 @@ stores the empirical CDF of its training targets.
 ## Install from GitHub
 
 ```bash
-python -m pip install "crps-random-forest @ git+https://github.com/rrross/crps-random-forest.git"
+python -m pip install "crps-forests @ git+https://github.com/rrross/crps-random-forest.git"
 ```
 
 ## Local development
