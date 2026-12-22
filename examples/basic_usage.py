@@ -2,22 +2,29 @@
 
 import numpy as np
 
-from crps_random_forest import CRPSRandomForestRegressor
+from crps_forests import CRPSRandomForest
 
 rng = np.random.default_rng(42)
 X = rng.normal(size=(100, 3))
 y = 1.5 * X[:, 0] - 0.8 * X[:, 1] + rng.normal(scale=0.4, size=100)
 
-model = CRPSRandomForestRegressor(
+# The targets are continuous, so they are rounded up to a grid of bin edges.
+# A width of 0.1 gives 74 bins here.
+model = CRPSRandomForest(
     n_estimators=50,
     min_samples_leaf=5,
     random_state=42,
     n_jobs=-1,
+    bin_width=0.1,
 )
 model.fit(X[:80], y[:80])
 
 X_new = X[80:85]
-print("Point predictions:", model.predict(X_new))
-print("10%, 50%, 90% quantiles:\n", model.predict_quantiles(X_new))
-print("5 distribution samples per row:\n", model.sample(X_new, n_samples=5, random_state=0))
-print("Split-frequency feature importance:", model.feature_importances_)
+cdf = model.predict_cdf(X_new)
+print("Number of bins:", len(model.bin_edges_))
+print("Predicted means:", model.predict_mean(X_new))
+
+# Each quantile is the first bin edge at which the CDF reaches that level.
+for q in (0.1, 0.5, 0.9):
+    quantiles = model.bin_edges_[np.argmax(cdf >= q, axis=1)]
+    print(f"{q:.0%} quantiles:", quantiles)
