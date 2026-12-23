@@ -1,6 +1,6 @@
 """Compare fit and prediction times of the old and new CRPS forests.
 
-The old Numba forest is extracted from the git tag ``pre-rewrite`` (see
+The old Numba forest is extracted from the git commit ``6d8f6cd`` (see
 ``shared.py``), so this script can be run at any stage of development. The
 data imitate the target application: integer labels, 1 to 28 by default, and
 many continuous features. Run it from the repository root on a compute node, e.g.

@@ -40,7 +40,7 @@ class CRPSBoostedForest(CRPSForest):
         Maximum number of histogram bins per feature used to find splits.
     random_state : int, numpy.random.Generator, or None, default=None
         Seed or generator for the XGBoost seed.
-    n_jobs : int or None, default=None
+    n_jobs : int or None, default=-1
         Number of threads. None means 1, and -1 means all available threads.
     bin_width : float, default=1.0
         Spacing between the bin edges. The number of edges, and so the cost
@@ -68,7 +68,7 @@ class CRPSBoostedForest(CRPSForest):
         reg_lambda=0.0,
         max_bin=256,
         random_state=None,
-        n_jobs=None,
+        n_jobs=-1,
         bin_width=1.0,
     ):
         self.n_estimators = n_estimators

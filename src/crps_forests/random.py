@@ -18,7 +18,7 @@ class CRPSRandomForest(CRPSForest):
     n_estimators, max_depth, max_features, bootstrap, max_samples, \
 random_state, n_jobs
         Passed to ``RandomForestRegressor``. Note that ``max_features``
-        defaults to ``"sqrt"`` here.
+        defaults to ``"sqrt"`` and ``n_jobs`` to -1 (all cores) here.
     min_samples_leaf : int or float, default=5
         Passed to ``RandomForestRegressor``. With ``bootstrap=True``, this
         counts distinct training rows, not repeated draws.
@@ -51,7 +51,7 @@ random_state, n_jobs
         bootstrap=True,
         max_samples=None,
         random_state=None,
-        n_jobs=None,
+        n_jobs=-1,
         bin_width=1.0,
         equal_tree_weight=False,
     ):
