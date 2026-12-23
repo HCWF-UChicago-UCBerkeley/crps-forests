@@ -12,6 +12,7 @@ def _reference_model(name, **kwargs):
         n_estimators=1,
         bootstrap=False,
         max_features=None,
+        n_jobs=1,
         min_samples_leaf=int(REFERENCE[f"{name}__min_samples_leaf"]),
         **kwargs,
     ).fit(X, y)
@@ -49,6 +50,7 @@ def test_equal_tree_weight_true(data, binary):
     model = CRPSRandomForest(
         n_estimators=10,
         random_state=0,
+        n_jobs=1,
         equal_tree_weight=True,
     ).fit(X, y)
 
@@ -73,6 +75,7 @@ def test_equal_tree_weight_false(data, bootstrap, binary):
         n_estimators=10,
         bootstrap=bootstrap,
         random_state=0,
+        n_jobs=1,
     ).fit(X, y)
 
     rng = np.random.default_rng(1)

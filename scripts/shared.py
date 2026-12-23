@@ -6,16 +6,16 @@ import sys
 import tarfile
 from pathlib import Path
 
-# The tag holding the original Numba implementation.
-TAG = "pre-rewrite"
+# The last upstream commit with the original Numba implementation.
+OLD_COMMIT = "6d8f6cdefad655337f2b9831b45291e18037976c"
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_old_forest(directory):
-    """Extract the old package from ``TAG`` and return its forest class."""
+    """Extract the old package from ``OLD_COMMIT`` and return its forest class."""
 
     archive = subprocess.run(
-        ["git", "archive", TAG, "src/crps_random_forest"],
+        ["git", "archive", OLD_COMMIT, "src/crps_random_forest"],
         cwd=ROOT,
         capture_output=True,
         check=True,

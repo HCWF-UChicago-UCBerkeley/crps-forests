@@ -1,9 +1,9 @@
-"""Generate reference values for the equivalence tests in ``test_forest.py``.
+"""Generate reference values for the equivalence tests in ``tests``.
 
-This script needs the git tag ``pre-rewrite``, which holds the original Numba
+This script needs the git commit ``6d8f6cd``, which holds the original Numba
 implementation in ``src/crps_random_forest``. It extracts that package from the
-tag into a temporary directory, so the working tree is not touched. Run it from
-the repository root with
+commit into a temporary directory, so the working tree is not touched. Run it
+from the repository root with
 
     pixi run -e dev python scripts/make_reference_data.py
 

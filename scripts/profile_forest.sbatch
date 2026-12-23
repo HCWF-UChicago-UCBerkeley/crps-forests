@@ -9,7 +9,6 @@
 # timings are only comparable between runs on the same kind.
 #
 #SBATCH --job-name=profile_forest
-#SBATCH --account=fc_tropical
 #SBATCH --partition=savio3
 #SBATCH --qos=savio_normal
 #SBATCH --constraint=savio3_c40

@@ -25,6 +25,7 @@ def _reference_model(name, **kwargs):
         n_estimators=1,
         learning_rate=1.0,
         max_features=None,
+        n_jobs=1,
         min_samples_leaf=int(REFERENCE[f"{name}__min_samples_leaf"]),
         **kwargs,
     ).fit(X, y)
@@ -59,6 +60,7 @@ def test_monotone_correction(data):
         max_depth=6,
         min_samples_leaf=1,
         random_state=0,
+        n_jobs=1,
     ).fit(X, y)
 
     # Without the correction, the summed tree outputs are not a valid CDF.

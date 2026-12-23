@@ -97,7 +97,7 @@ These are passed to scikit-learn's `RandomForestRegressor`:
 - `max_samples=None`: bootstrap size. `None` means the full training size, an
   integer a count, and a float in `(0, 1]` a fraction.
 - `random_state=None`: random seed (set this for reproducibility).
-- `n_jobs=None`: number of parallel jobs. `-1` uses all cores.
+- `n_jobs=-1`: number of parallel jobs. `-1` uses all cores.
 
 These are specific to this package:
 
@@ -130,7 +130,7 @@ random forest where they mean the same thing:
   equivalent to CRPS splitting; XGBoost's own default is 1.
 - `max_bin=256`: histogram bins per feature used to find splits.
 - `random_state=None`, `bin_width=1.0`: as for the random forest.
-- `n_jobs=None`: number of threads. `None` means 1 and `-1` uses all cores.
+- `n_jobs=-1`: number of threads. `None` means 1 and `-1` uses all cores.
 
 The summed tree outputs are not guaranteed to be a valid CDF, so predictions
 are clipped to `[0, 1]` and then made non-decreasing by a running maximum
