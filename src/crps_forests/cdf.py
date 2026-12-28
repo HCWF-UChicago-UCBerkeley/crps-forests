@@ -1,9 +1,10 @@
 """Conversion between scalar targets and binned CDF representations."""
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 
-def make_bin_edges(y, bin_width=1.0):
+def make_bin_edges(y: ArrayLike, bin_width: float = 1.0) -> NDArray[np.float64]:
     """Return evenly spaced bin edges covering the range of ``y``.
 
     The edges are ``min(y), min(y) + h, ...`` up to the first edge that is at
@@ -28,10 +29,11 @@ def make_bin_edges(y, bin_width=1.0):
     low, high = y.min(), y.max()
     n_bins = max(2, int(np.ceil((high - low) / bin_width)) + 1)
 
-    return low + bin_width * np.arange(n_bins)
+    edges: NDArray[np.float64] = low + bin_width * np.arange(n_bins)
+    return edges
 
 
-def cdf_targets(y, edges):
+def cdf_targets(y: ArrayLike, edges: NDArray[np.float64]) -> NDArray[np.float32]:
     """Return the CDF-indicator targets ``Z[i, k] = 1[y_i <= edges[k]]``.
 
     The last edge is omitted, because every training target lies at or below
@@ -56,7 +58,9 @@ def cdf_targets(y, edges):
     return (y[:, None] <= edges[None, :-1]).astype(np.float32)
 
 
-def cdf_to_mean(cdf, edges):
+def cdf_to_mean(
+    cdf: NDArray[np.float64], edges: NDArray[np.float64]
+) -> NDArray[np.float64]:
     """Return the mean of a distribution supported on ``edges``.
 
     Parameters

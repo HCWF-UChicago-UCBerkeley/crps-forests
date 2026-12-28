@@ -1,7 +1,10 @@
 """CRPS boosted forest built on XGBoost."""
 
+from typing import Any, Literal
+
 import numpy as np
 import xgboost as xgb
+from numpy.typing import NDArray
 
 from .base import CRPSForest
 
@@ -59,18 +62,18 @@ class CRPSBoostedForest(CRPSForest):
 
     def __init__(
         self,
-        n_estimators=100,
-        learning_rate=0.1,
-        max_depth=4,
-        min_samples_leaf=5,
-        max_features=None,
-        max_samples=None,
-        reg_lambda=0.0,
-        max_bin=256,
-        random_state=None,
-        n_jobs=-1,
-        bin_width=1.0,
-    ):
+        n_estimators: int = 100,
+        learning_rate: float = 0.1,
+        max_depth: int | None = 4,
+        min_samples_leaf: int = 5,
+        max_features: Literal["sqrt"] | None = None,
+        max_samples: float | None = None,
+        reg_lambda: float = 0.0,
+        max_bin: int = 256,
+        random_state: int | np.random.Generator | None = None,
+        n_jobs: int | None = -1,
+        bin_width: float = 1.0,
+    ) -> None:
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.max_depth = max_depth
@@ -83,7 +86,7 @@ class CRPSBoostedForest(CRPSForest):
         self.n_jobs = n_jobs
         self.bin_width = bin_width
 
-    def _fit_targets(self, X, Z):
+    def _fit_targets(self, X: NDArray[Any], Z: NDArray[np.float32]) -> None:
         if self.n_estimators < 1:
             raise ValueError("n_estimators must be at least 1.")
 
@@ -91,14 +94,14 @@ class CRPSBoostedForest(CRPSForest):
         data = xgb.DMatrix(X, label=Z, nthread=self._nthread())
         self.booster_ = xgb.train(params, data, num_boost_round=self.n_estimators)
 
-    def _predict_targets(self, X):
+    def _predict_targets(self, X: NDArray[Any]) -> NDArray[np.float64]:
         data = xgb.DMatrix(X, nthread=self._nthread())
         raw = self.booster_.predict(data).reshape(X.shape[0], -1)
 
         cdf = np.maximum.accumulate(np.clip(raw, 0, 1), axis=1)
         return cdf.astype(np.float64)
 
-    def _nthread(self):
+    def _nthread(self) -> int:
         """Translate ``n_jobs`` into an XGBoost thread count."""
 
         if self.n_jobs is None:
@@ -108,7 +111,7 @@ class CRPSBoostedForest(CRPSForest):
 
         raise ValueError("n_jobs must be None, -1 or a positive integer.")
 
-    def _xgb_params(self, n_features):
+    def _xgb_params(self, n_features: int) -> dict[str, Any]:
         """Translate the constructor arguments into XGBoost parameters."""
 
         if self.max_features is None:

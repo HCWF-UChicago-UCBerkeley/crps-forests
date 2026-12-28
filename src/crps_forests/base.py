@@ -1,10 +1,15 @@
 """Abstract base class for forests fit to CDF-indicator targets."""
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from .cdf import cdf_targets, cdf_to_mean, make_bin_edges
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
 
 
 class CRPSForest(ABC):
@@ -24,8 +29,10 @@ class CRPSForest(ABC):
     """
 
     bin_width: float
+    bin_edges_: NDArray[np.float64]
+    n_features_in_: int
 
-    def fit(self, X, y):
+    def fit(self, X: ArrayLike, y: ArrayLike) -> "Self":
         """Fit the forest to features ``X`` and targets ``y``."""
 
         X = np.asarray(X)
@@ -44,7 +51,7 @@ class CRPSForest(ABC):
 
         return self
 
-    def predict_cdf(self, X):
+    def predict_cdf(self, X: ArrayLike) -> NDArray[np.float64]:
         """Return the predicted CDF at ``bin_edges_``.
 
         Parameters
@@ -68,7 +75,7 @@ class CRPSForest(ABC):
         ones = np.ones((X.shape[0], 1))
         return np.hstack((self._predict_targets(X), ones))
 
-    def predict_mean(self, X):
+    def predict_mean(self, X: ArrayLike) -> NDArray[np.float64]:
         """Return the mean of the predicted distribution.
 
         Parameters
@@ -87,9 +94,9 @@ class CRPSForest(ABC):
         return cdf_to_mean(self.predict_cdf(X), self.bin_edges_)
 
     @abstractmethod
-    def _fit_targets(self, X, Z):
+    def _fit_targets(self, X: NDArray[Any], Z: NDArray[np.float32]) -> None:
         """Fit the library model to targets of shape (n_samples, n_bins - 1)."""
 
     @abstractmethod
-    def _predict_targets(self, X):
+    def _predict_targets(self, X: NDArray[Any]) -> NDArray[np.float64]:
         """Return the CDF at all but the last edge: (n_samples, n_bins - 1)."""
