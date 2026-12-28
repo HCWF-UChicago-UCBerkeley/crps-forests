@@ -1,7 +1,10 @@
 """CRPS random forest built on scikit-learn."""
 
+from typing import Any, Literal
+
 import numpy as np
-from sklearn.ensemble import RandomForestRegressor  # type: ignore[import-untyped]
+from numpy.typing import NDArray
+from sklearn.ensemble import RandomForestRegressor
 
 from .base import CRPSForest
 
@@ -44,17 +47,17 @@ random_state, n_jobs
 
     def __init__(
         self,
-        n_estimators=100,
-        min_samples_leaf=5,
-        max_depth=None,
-        max_features="sqrt",
-        bootstrap=True,
-        max_samples=None,
-        random_state=None,
-        n_jobs=-1,
-        bin_width=1.0,
-        equal_tree_weight=False,
-    ):
+        n_estimators: int = 100,
+        min_samples_leaf: float = 5,
+        max_depth: int | None = None,
+        max_features: float | Literal["sqrt", "log2"] | None = "sqrt",
+        bootstrap: bool = True,
+        max_samples: float | None = None,
+        random_state: int | np.random.RandomState | None = None,
+        n_jobs: int | None = -1,
+        bin_width: float = 1.0,
+        equal_tree_weight: bool = False,
+    ) -> None:
         self.n_estimators = n_estimators
         self.min_samples_leaf = min_samples_leaf
         self.max_depth = max_depth
@@ -66,7 +69,7 @@ random_state, n_jobs
         self.bin_width = bin_width
         self.equal_tree_weight = equal_tree_weight
 
-    def _fit_targets(self, X, Z):
+    def _fit_targets(self, X: NDArray[Any], Z: NDArray[np.float32]) -> None:
         self.forest_ = RandomForestRegressor(
             n_estimators=self.n_estimators,
             min_samples_leaf=self.min_samples_leaf,
@@ -83,13 +86,14 @@ random_state, n_jobs
         # scikit-learn warns if a single output is passed as a 2D column.
         self.forest_.fit(X, Z.ravel() if Z.shape[1] == 1 else Z)
 
-    def _predict_targets(self, X):
+    def _predict_targets(self, X: NDArray[Any]) -> NDArray[np.float64]:
         if self.equal_tree_weight:
-            return self.forest_.predict(X).reshape(X.shape[0], -1)
+            cdf: NDArray[np.float64] = self.forest_.predict(X).reshape(X.shape[0], -1)
+            return cdf
 
         return self._predict_weighted(X)
 
-    def _predict_weighted(self, X):
+    def _predict_weighted(self, X: NDArray[Any]) -> NDArray[np.float64]:
         """Average the leaf CDFs of each tree, weighted by leaf size."""
 
         leaves = self.forest_.apply(X)
